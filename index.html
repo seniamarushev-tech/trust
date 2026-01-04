@@ -1,0 +1,257 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<title>TRUST CrEATER</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+
+<style>
+body {
+  margin:0;
+  font-family:-apple-system, BlinkMacSystemFont, Arial;
+  background:#0e1220;
+  color:#fff;
+}
+header {
+  padding:12px;
+  background:#151a30;
+  display:flex;
+  justify-content:space-between;
+  align-items:center;
+}
+header button {
+  background:none;
+  border:none;
+  color:#fff;
+  font-size:16px;
+}
+.list {
+  padding:0;
+}
+.item {
+  padding:14px;
+  border-bottom:1px solid #1f2445;
+  cursor:pointer;
+}
+.item:hover { background:#171c3a; }
+.row {
+  display:flex;
+  justify-content:space-between;
+}
+.small { font-size:12px; opacity:.7 }
+.badge-up { color:#5CFF8A }
+.badge-down { color:#FF5C5C }
+.badge-flat { color:#aaa }
+button.main {
+  width:100%;
+  padding:14px;
+  margin-top:10px;
+  font-size:16px;
+}
+.hidden { display:none }
+input, textarea {
+  width:100%;
+  padding:10px;
+  margin-top:6px;
+}
+</style>
+</head>
+
+<body>
+
+<header>
+  <button onclick="goHome()">Домой</button>
+  <button onclick="goAccount()">Мой аккаунт</button>
+</header>
+
+<div id="app"></div>
+
+<script>
+// ----------------- STORAGE -----------------
+const DB_KEY = "TRUST_CREATOR_APP";
+
+function loadDB(){
+  return JSON.parse(localStorage.getItem(DB_KEY)) || {
+    user:null,
+    artists:[],
+    lastDay:Date.now()
+  }
+}
+function saveDB(){ localStorage.setItem(DB_KEY, JSON.stringify(db)); }
+
+let db = loadDB();
+
+// ----------------- INIT -----------------
+if(!db.user){
+  renderRoleSelect();
+}else{
+  renderHome();
+}
+
+// ----------------- UI ROUTER -----------------
+function goHome(){ renderHome(); }
+function goAccount(){ renderAccount(); }
+
+// ----------------- ROLE SELECT -----------------
+function renderRoleSelect(){
+  document.getElementById("app").innerHTML = `
+    <div style="padding:20px">
+      <h2>TRUST</h2>
+      <button class="main" onclick="setRole('fan')">Я фанат</button>
+      <button class="main" onclick="setRole('artist')">Я артист</button>
+    </div>`;
+}
+
+function setRole(role){
+  db.user = {
+    id: Date.now(),
+    role,
+    stars:250,
+    trustLevel:0
+  };
+  saveDB();
+  if(role === "artist" && db.artists.length === 0){
+    renderArtistEdit(true);
+  } else {
+    renderHome();
+  }
+}
+
+// ----------------- HOME (TOP-CHART) -----------------
+function renderHome(){
+  decayTrust();
+
+  let html = `<div class="list">`;
+
+  db.artists
+    .sort((a,b)=>b.trust - a.trust)
+    .forEach(a=>{
+      const trend =
+        a.trust > a.lastTrust ? "badge-up" :
+        a.trust < a.lastTrust ? "badge-down" :
+        "badge-flat";
+
+      html += `
+        <div class="item" onclick="openArtist('${a.id}')">
+          <div class="row">
+            <b>${a.name} (${a.currency})</b>
+            <span class="${trend}">★ ${a.trust}</span>
+          </div>
+          <div class="small">${a.comment}</div>
+        </div>`;
+    });
+
+  html += `</div>`;
+  document.getElementById("app").innerHTML = html;
+}
+
+// ----------------- ARTIST PROFILE -----------------
+function openArtist(id){
+  const a = db.artists.find(x=>x.id===id);
+  const supported = a.supporters.includes(db.user.id);
+
+  document.getElementById("app").innerHTML = `
+    <div style="padding:16px">
+      <h2>${a.name} (${a.currency})</h2>
+      <div>TRUST ★ ${a.trust}</div>
+      <p>${a.comment}</p>
+
+      ${
+        supported
+        ? `<a href="${a.link}" target="_blank">
+            <button class="main">Перейти в закрытое сообщество</button>
+          </a>`
+        : `<button class="main" onclick="supportArtist('${a.id}')">
+            Поддержать
+          </button>`
+      }
+
+      ${
+        db.user.role==="artist" && a.owner===db.user.id
+        ? `<button class="main" onclick="renderArtistEdit()">Редактировать профиль</button>`
+        : ``
+      }
+    </div>`;
+}
+
+// ----------------- SUPPORT -----------------
+function supportArtist(id){
+  const a = db.artists.find(x=>x.id===id);
+  if(a.supporters.includes(db.user.id)) return;
+
+  a.lastTrust = a.trust;
+  a.supporters.push(db.user.id);
+  a.votes += 1;
+  a.trust = Math.round(10 + Math.log(1+a.votes)*20);
+  saveDB();
+  openArtist(id);
+}
+
+// ----------------- ACCOUNT -----------------
+function renderAccount(){
+  const u = db.user;
+  document.getElementById("app").innerHTML = `
+    <div style="padding:16px">
+      <h2>Мой аккаунт</h2>
+      <p>Роль: ${u.role}</p>
+      <p>Stars: ${u.stars} ★</p>
+      <p>Уровень доверия: ${u.trustLevel}</p>
+    </div>`;
+}
+
+// ----------------- ARTIST EDIT -----------------
+function renderArtistEdit(first=false){
+  const a = db.artists.find(x=>x.owner===db.user.id) || {};
+
+  document.getElementById("app").innerHTML = `
+    <div style="padding:16px">
+      <h2>${first?"Создать":"Редактировать"} профиль артиста</h2>
+      <input id="name" maxlength="10" placeholder="Проект" value="${a.name||""}">
+      <input id="currency" maxlength="10" placeholder="Валюта" value="${a.currency||""}">
+      <textarea id="comment" placeholder="Что ты даешь?">${a.comment||""}</textarea>
+      <input id="link" placeholder="Ссылка на сообщество" value="${a.link||""}">
+      <button class="main" onclick="saveArtist()">Сохранить</button>
+    </div>`;
+}
+
+function saveArtist(){
+  let a = db.artists.find(x=>x.owner===db.user.id);
+  if(!a){
+    a = {
+      id: Date.now().toString(),
+      owner: db.user.id,
+      name:"",
+      currency:"",
+      comment:"",
+      link:"",
+      trust:10,
+      lastTrust:10,
+      votes:0,
+      supporters:[]
+    };
+    db.artists.push(a);
+  }
+  a.name = name.value;
+  a.currency = currency.value;
+  a.comment = comment.value;
+  a.link = link.value;
+  saveDB();
+  renderHome();
+}
+
+// ----------------- TRUST DECAY -----------------
+function decayTrust(){
+  const now = Date.now();
+  const days = (now - db.lastDay) / 86400000;
+  if(days >= 1){
+    db.artists.forEach(a=>{
+      a.trust = Math.max(1, Math.round(a.trust * 0.98));
+    });
+    db.lastDay = now;
+    saveDB();
+  }
+}
+</script>
+
+</body>
+</html>
